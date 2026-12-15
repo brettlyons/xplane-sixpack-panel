@@ -154,6 +154,8 @@ what it picked, e.g. `auto: PFD`.
 
 ### VOR and ILS
 
+![The panel with the nav column on, in demo mode](docs/nav-column.png)
+
 The `nav` button adds a fourth column to the six-pack: VOR1 with a glideslope
 needle, and VOR2 without. They are display only; tune and turn the OBS in the
 sim. They behave like the real indicators:

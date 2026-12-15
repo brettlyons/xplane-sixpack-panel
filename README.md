@@ -102,7 +102,10 @@ Server-Sent Events to plain polling if anything on the network mangles streams.
 * The `digits` button toggles the numeric readouts; the choice is remembered
   per device.
 
-The layout is 3×2 in landscape and 2×3 in portrait, sized in JavaScript to
+* The `nav` button adds the VOR1/ILS and VOR2 dials, also remembered per
+  device. `?nav` on the URL turns them on from the start.
+
+The layout is 3×2 in landscape and 2×3 in portrait (4×2 and 2×4 with `nav` on), sized in JavaScript to
 whatever screen it lands on.
 
 ---
@@ -149,6 +152,26 @@ The **panel** button in the status strip cycles `auto` → `six-pack` → `PFD` 
 you disagree with the guess; the choice is remembered per device. `auto` shows
 what it picked, e.g. `auto: PFD`.
 
+### VOR and ILS
+
+The `nav` button adds a fourth column to the six-pack: VOR1 with a glideslope
+needle, and VOR2 without. They are display only; tune and turn the OBS in the
+sim. They behave like the real indicators:
+
+* The card follows the OBS knob, not the aircraft's heading.
+* The scale is five dots a side. On a localizer the OBS has no effect on the
+  needle, as in the aircraft.
+* The red **NAV** flag appears whenever the sim flags the indicator: no usable
+  signal, radio off, or passing overhead a VOR. TO and FR blank with it.
+* The red **GS** flag appears whenever no glideslope is being received, so it is
+  normally in view when tuned to a VOR.
+
+Some aircraft drive the second indicator from the copilot side. The stock 172
+does, and `profiles.json` says so with `"vor2Side": "copilot"`; if VOR2 shows
+the wrong course in another aircraft, add the same key for it.
+
+The status strip carries the sim's Zulu time and elapsed timer, with seconds.
+
 ### Overriding what the sim says
 
 Add-on aircraft often ship with blank or wrong V-speeds. `static/profiles.json`
@@ -159,7 +182,7 @@ overrides them per ICAO type, and wins over the sim:
 ```
 
 Recognised keys: `vso`, `vs1`, `vfe`, `vno`, `vne`, plus `asiMin`, `asiMax` and
-`vsiMax` if you want to pin the dial ranges. The file is optional — delete it
+`vsiMax` if you want to pin the dial ranges, and `vor2Side` (above). The file is optional — delete it
 and everything comes from the sim.
 
 ---
@@ -269,8 +292,8 @@ tab** after changing anything.
 xpbridge.py            UDP subscriber + web server (stdlib only)
 start.command          double-clickable macOS launcher
 static/index.html      page shell
-static/sixpack.css     layout: 3x2 landscape, 2x3 portrait
-static/sixpack.js      the six gauges and the PFD, drawn as SVG
+static/sixpack.css     page and status strip styling
+static/sixpack.js      the gauges, VOR dials and PFD, drawn as SVG
 static/profiles.json   optional per-aircraft V-speed overrides
 ```
 

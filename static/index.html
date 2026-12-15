@@ -37,6 +37,8 @@ window.__log('page start [' + navigator.userAgent + ']');
   <div class="cell"><svg id="tc"  viewBox="-100 -100 200 200" aria-label="Turn coordinator"></svg></div>
   <div class="cell"><svg id="hi"  viewBox="-100 -100 200 200" aria-label="Heading indicator"></svg></div>
   <div class="cell"><svg id="vsi" viewBox="-100 -100 200 200" aria-label="Vertical speed indicator"></svg></div>
+  <div class="cell" hidden><svg id="vor1" viewBox="-100 -100 200 200" aria-label="VOR 1 and ILS indicator"></svg></div>
+  <div class="cell" hidden><svg id="vor2" viewBox="-100 -100 200 200" aria-label="VOR 2 indicator"></svg></div>
 </div>
 
 <div id="pfd-wrap" hidden>
@@ -52,6 +54,8 @@ window.__log('page start [' + navigator.userAgent + ']');
   <span class="sep"></span>
   <span id="acf" class="muted"></span>
   <span class="grow"></span>
+  <span id="clock"></span>
+  <button id="nav-btn" type="button">nav</button>
   <button id="panel-btn" type="button">panel</button>
   <button id="digits-btn" type="button">digits</button>
   <button id="full-btn" type="button">full screen</button>

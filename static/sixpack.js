@@ -53,11 +53,17 @@ const CONFIG = {
     slipSign: 1,
     slipFullScale: 10    // deg of slip at the edge of the ball cage
   },
+  nav: {
+    fullDots: 2.5,       // X-Plane's deflection at the edge of the scale
+    vor2Side: 'pilot'    // 'copilot' where the aircraft wires it that way
+  },
   // Display smoothing, seconds. Larger = calmer needle, more lag.
   tau: {
     ias: 0.12, alt_ft: 0.10, vsi_fpm: 0.30, baro_inhg: 0.0,
     pitch_deg: 0.07, roll_deg: 0.07, hdg_deg: 0.10, hdg_bug_deg: 0.10,
-    slip_deg: 0.20, turn_dps: 0.25
+    slip_deg: 0.20, turn_dps: 0.25,
+    nav1_hdef: 0.25, nav1_vdef: 0.25, nav2_hdef: 0.25,   // needles are damped
+    nav1_obs: 0.05, nav2_obs: 0.05                       // the card is geared to the knob
   }
 };
 
@@ -450,6 +456,102 @@ function buildVSI(svg) {
   };
 }
 
+/* ------------------------------------------------- VOR / ILS indicator -- */
+
+/* A course deviation indicator. `n` is 1 or 2; `hasGS` adds the horizontal
+ * glideslope needle and its flag. The card turns with the OBS and takes no
+ * notice of heading, exactly like the real (non-HSI) instrument. */
+function buildVOR(svg, n, hasGS) {
+  const id = 'vor' + n;
+  const g = shell(svg, id);
+  const FULL = 40;        // face units from centre to full scale
+  const PIVOT = 110;      // needles hinge out of sight behind the card
+  const WIN = 55;         // radius of the window inside the card
+
+  /* ---- course card ---- */
+  const card = add(g, 'g', {});
+  const NAMES = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+  for (let d = 0; d < 360; d += 5) {
+    const major = d % 10 === 0;
+    tick(card, d, major ? 80 : 84, 90, major ? 2 : 1.2);
+  }
+  for (let d = 0; d < 360; d += 30) {
+    label(card, 70, d, NAMES[d] || String(d / 10), NAMES[d] ? 15 : 13, COL.ink, true);
+  }
+  // Course index at the top of the case, reciprocal at the bottom.
+  add(g, 'path', { d: 'M 0 -79 L -6 -92 L 6 -92 Z', fill: COL.symbol });
+  add(g, 'path', { d: 'M 0 82 L -4 92 L 4 92 Z', fill: COL.symbol });
+
+  /* ---- window: five dots a side, the first being the edge of the circle ---- */
+  add(g, 'circle', { cx: 0, cy: 0, r: WIN + 1, fill: '#07090b', stroke: '#333a42',
+                     'stroke-width': 1.5 });
+  const step = FULL / 5;
+  add(g, 'circle', { cx: 0, cy: 0, r: step, fill: 'none', stroke: COL.ink,
+                     'stroke-width': 1.4 });
+  for (let i = 2; i <= 5; i++) {
+    for (const s of [-1, 1]) {
+      add(g, 'circle', { cx: s * i * step, cy: 0, r: 1.7, fill: COL.ink });
+      if (hasGS) add(g, 'circle', { cx: 0, cy: s * i * step, r: 1.7, fill: COL.ink });
+    }
+  }
+  // Either side of centre, where a centred needle would hide it.
+  faceText(g, -17, -41, 'VOR ' + n, 6.5);
+  if (hasGS) faceText(g, 17, -41, 'ILS', 6.5);
+
+  /* ---- TO / FROM arrows and the warning flags ---- */
+  const toG = add(g, 'g', {});
+  add(toG, 'path', { d: 'M 29 -31 L 22 -20 L 36 -20 Z', fill: COL.white });
+  add(toG, 'text', { x: 29, y: -14, 'font-size': 7.5 }, 'TO');
+  const frG = add(g, 'g', {});
+  add(frG, 'path', { d: 'M 29 31 L 22 20 L 36 20 Z', fill: COL.white });
+  add(frG, 'text', { x: 29, y: 14, 'font-size': 7.5 }, 'FR');
+  const flag = (y, str) => {
+    const f = add(g, 'g', {});
+    add(f, 'rect', { x: -41, y: y - 6.5, width: 24, height: 13, rx: 1, fill: COL.red });
+    add(f, 'text', { x: -29, y: y, 'font-size': 8.5, 'font-weight': 'bold', fill: '#fff' }, str);
+    return f;
+  };
+  const navFlag = flag(22, 'NAV');
+  const gsFlag = hasGS ? flag(-22, 'GS') : null;
+
+  /* ---- needles ---- */
+  const defs = add(svg, 'defs');
+  const cp = add(defs, 'clipPath', { id: id + '-clip' });
+  add(cp, 'circle', { cx: 0, cy: 0, r: WIN });
+  const win = add(g, 'g', { 'clip-path': 'url(#' + id + '-clip)' });
+  const gsN = hasGS ? add(win, 'rect', { x: -PIVOT, y: -1.3, width: PIVOT + 46,
+                                         height: 2.6, fill: COL.white }) : null;
+  const cdi = add(win, 'rect', { x: -1.3, y: -PIVOT, width: 2.6, height: PIVOT + 46,
+                                 fill: COL.white });
+
+  const txt = readout(g, 0, 47, 34, 13, 10, true);
+
+  const swing = dots => {
+    const full = CONFIG.nav.fullDots;
+    return Math.atan(clamp(dots, -full, full) / full * FULL / PIVOT) * 180 / Math.PI;
+  };
+  const show = (e, on) => e.setAttribute('visibility', on ? 'visible' : 'hidden');
+  const kH = 'nav' + n + '_hdef', kO = 'nav' + n + '_obs', kF = 'nav' + n + '_ft';
+
+  return s => {
+    card.setAttribute('transform', 'rotate(' + (-s[kO]) + ')');
+    // Positive is needle right, which swings a top-hung needle anticlockwise.
+    cdi.setAttribute('transform', 'rotate(' + (-swing(s[kH])) + ' 0 ' + (-PIVOT) + ')');
+    show(toG, s[kF] === 1);
+    show(frG, s[kF] === 2);
+    show(navFlag, s[kF] !== 1 && s[kF] !== 2);
+    if (hasGS) {
+      // Positive is needle down: above the glideslope, fly down to it.
+      gsN.setAttribute('transform', 'rotate(' + swing(s.nav1_vdef) + ' ' + (-PIVOT) + ' 0)');
+      show(gsFlag, s.nav1_gs_flag);
+    }
+    const c = Math.round(s[kO]) % 360;
+    let cs = String(c === 0 ? 360 : c);
+    while (cs.length < 3) cs = '0' + cs;
+    txt.textContent = cs + '°';
+  };
+}
+
 
 /* ------------------------------------------------------------------ PFD -- */
 
@@ -688,14 +790,29 @@ function buildPFD(svg) {
 
 const GAUGES = [];
 const KEYS = ['ias', 'alt_ft', 'vsi_fpm', 'baro_inhg', 'pitch_deg', 'roll_deg',
-              'hdg_deg', 'hdg_bug_deg', 'slip_deg', 'turn_dps', 'turn_defl_deg'];
-const ANGULAR = { hdg_deg: 1, hdg_bug_deg: 1 };
+              'hdg_deg', 'hdg_bug_deg', 'slip_deg', 'turn_dps', 'turn_defl_deg',
+              'nav1_hdef', 'nav1_vdef', 'nav1_obs', 'nav2_hdef', 'nav2_obs'];
+const ANGULAR = { hdg_deg: 1, hdg_bug_deg: 1, nav1_obs: 1, nav2_obs: 1 };
 
 const target = {};
 const shown = {};
 for (let i = 0; i < KEYS.length; i++) { target[KEYS[i]] = 0; shown[KEYS[i]] = 0; }
 let lastFrame = 0, lastMsg = 0, gotAny = false, everConnected = false;
 let srcName = '', transport = 'sse';
+
+/* Flags snap, so they go straight to `shown` rather than through smoothing.
+ * With no signal at all nothing drives the needle, and it rests centred. */
+function applyNav(n, v) {
+  target['nav' + n + '_obs'] = v.obs;
+  target['nav' + n + '_hdef'] = v.ft || v.sig ? v.hdef : 0;
+  shown['nav' + n + '_ft'] = v.ft;
+}
+
+function two(n) { return (n < 10 ? '0' : '') + n; }
+function hms(sec) {
+  const t = Math.max(0, Math.floor(sec));
+  return two(Math.floor(t / 3600)) + ':' + two(Math.floor(t / 60) % 60) + ':' + two(t % 60);
+}
 
 function applyPayload(d) {
   target.ias = d.ias;
@@ -709,6 +826,15 @@ function applyPayload(d) {
   target.slip_deg = d.slip_deg;
   target.turn_dps = d.turn_rate_dps;
   target.turn_defl_deg = d.turn_defl_deg;
+  if (d.nav1 && d.nav2) {
+    applyNav(1, d.nav1);
+    target.nav1_vdef = d.nav1.gs_flag ? 0 : d.nav1.vdef;
+    shown.nav1_gs_flag = d.nav1.gs_flag;
+  }
+  if (typeof d.zulu_sec === 'number') {
+    const ct = hms(d.zulu_sec % 86400) + 'Z  ET ' + hms(d.timer_sec);
+    if (ct !== clockEl.textContent) clockEl.textContent = ct;
+  }
   if (!!d.glass !== isGlass) {
     isGlass = !!d.glass;
     beacon('glass cockpit: ' + (isGlass ? 'yes (' + (d.glass_why || '?') + ')' : 'no'));
@@ -724,6 +850,8 @@ function applyPayload(d) {
     buildAll();
     panelSync();
   }
+  // After configureFor(), which decides whose side VOR 2 is on.
+  if (d.nav2) applyNav(2, d.nav2[CONFIG.nav.vor2Side]);
   srcName = d.src;
   lastMsg = now_ms();
   if (!gotAny) beacon('first data received over ' + transport);
@@ -753,6 +881,7 @@ let PROFILES = {};
 let acfSig = null;
 let isGlass = false;          // what the bridge says this aircraft has
 let panelMode = 'auto';       // 'auto' | 'sixpack' | 'pfd'
+let navOn = false;            // show the VOR1/ILS and VOR2 dials
 
 function activeView() {
   return panelMode === 'auto' ? (isGlass ? 'pfd' : 'sixpack') : panelMode;
@@ -769,6 +898,7 @@ function niceStep(x) {
 function configureFor(acf) {
   const p = PROFILES[String(acf.icao || '').toUpperCase()] || {};
   const num = (a, b) => (typeof a === 'number' && a > 0) ? a : b;
+  CONFIG.nav.vor2Side = p.vor2Side === 'copilot' ? 'copilot' : 'pilot';
 
   const vne = num(p.vne, acf.vne);
   if (!(vne > 0)) return false;              // aircraft has no speeds set
@@ -815,7 +945,7 @@ function loadProfiles(done) {
 
 /* ------------------------------------------------------------- layout -- */
 
-/* Place the six dials and give each <svg> a pixel width and height.
+/* Place the dials and give each <svg> a pixel width and height.
  * Doing this in JS rather than CSS keeps it working on old WebKit, which
  * leaves a percentage-sized inline SVG with no height at all. */
 let lastGeom = '';
@@ -842,16 +972,23 @@ function layout() {
   if (!cells.length) return;
 
   const portrait = H > W;
-  const cols = portrait ? 2 : 3;
-  const rows = portrait ? 3 : 2;
+  const extra = navOn ? 1 : 0;
+  const cols = portrait ? 2 : 3 + extra;
+  const rows = portrait ? 3 + extra : 2;
+  const perRow = portrait ? 2 : 3;        // of the six-pack's own dials
   const cw = Math.floor(W / cols);
   const ch = Math.floor(H / rows);
   const dia = Math.max(60, Math.min(cw, ch) - 6);
 
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
-    cell.style.left = (i % cols) * cw + 'px';
-    cell.style.top = Math.floor(i / cols) * ch + 'px';
+    // The nav dials (6 and 7) fill the fourth column in landscape, stacked,
+    // and the fourth row in portrait; the six-pack itself never rearranges.
+    const navCol = i >= 6 && !portrait;
+    const col = navCol ? 3 : i % perRow;
+    const row = navCol ? i - 6 : Math.floor(i / perRow);
+    cell.style.left = col * cw + 'px';
+    cell.style.top = row * ch + 'px';
     cell.style.width = cw + 'px';
     cell.style.height = ch + 'px';
     const svg = cell.getElementsByTagName('svg')[0];
@@ -873,6 +1010,7 @@ const dotEl = document.getElementById('dot');
 const statusEl = document.getElementById('status');
 const srcEl = document.getElementById('src');
 const acfEl = document.getElementById('acf');
+const clockEl = document.getElementById('clock');
 const overlayEl = document.getElementById('overlay');
 const overlayMsg = document.getElementById('overlay-msg');
 const SRC_TEXT = { vacuum: 'vacuum gyros', electric: 'electric gyros',
@@ -911,8 +1049,10 @@ function setStatus(kind) {
 
 const BUILDERS = [['asi', buildASI], ['ai', buildAI], ['alt', buildALT],
                   ['tc', buildTC], ['hi', buildHI], ['vsi', buildVSI]];
+const NAV_BUILDERS = [['vor1', svg => buildVOR(svg, 1, true)],
+                      ['vor2', svg => buildVOR(svg, 2, false)]];
 
-/* Draw all six from scratch. Called again whenever the aircraft changes, so
+/* Draw every dial from scratch. Called again whenever the aircraft changes, so
  * the dials pick up the new limits. */
 function buildAll() {
   GAUGES.length = 0;
@@ -921,12 +1061,17 @@ function buildAll() {
   document.getElementById('pfd-wrap').hidden = six;
   // A PFD is digital throughout, so the readout toggle has nothing to do.
   document.getElementById('digits-btn').hidden = !six;
+  document.getElementById('nav-btn').hidden = !six;
+  for (let i = 0; i < NAV_BUILDERS.length; i++) {
+    document.getElementById(NAV_BUILDERS[i][0]).parentNode.hidden = !navOn;
+  }
 
   if (six) {
-    for (let i = 0; i < BUILDERS.length; i++) {
-      const svg = document.getElementById(BUILDERS[i][0]);
+    const list = navOn ? BUILDERS.concat(NAV_BUILDERS) : BUILDERS;
+    for (let i = 0; i < list.length; i++) {
+      const svg = document.getElementById(list[i][0]);
       while (svg.firstChild) svg.removeChild(svg.firstChild);
-      GAUGES.push(BUILDERS[i][1](svg));
+      GAUGES.push(list[i][1](svg));
     }
   } else {
     const svg = document.getElementById('pfd');
@@ -952,6 +1097,20 @@ function boot() {
   };
   digitsBtn.addEventListener('click', () => { digits = !digits; applyDigits(); });
   applyDigits();
+
+  const navBtn = document.getElementById('nav-btn');
+  try { navOn = localStorage.getItem('sixpack.nav') === '1'; } catch (e) { /* private mode */ }
+  if (/[?&]nav\b/.test(location.search)) navOn = true;
+  const applyNavBtn = () => {
+    if (navOn) navBtn.classList.add('on'); else navBtn.classList.remove('on');
+    buildAll();
+  };
+  navBtn.addEventListener('click', () => {
+    navOn = !navOn;
+    try { localStorage.setItem('sixpack.nav', navOn ? '1' : '0'); } catch (e) { /* ignore */ }
+    applyNavBtn();
+  });
+  applyNavBtn();
 
   const panelBtn = document.getElementById('panel-btn');
   try {

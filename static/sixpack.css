@@ -36,7 +36,7 @@ html, body {
   right: env(safe-area-inset-right);
   bottom: calc(var(--bar-h) + env(safe-area-inset-bottom));
   left: env(safe-area-inset-left);
-  /* The six cells are placed by layout() in sixpack.js rather than by grid:
+  /* The cells are placed by layout() in sixpack.js rather than by grid:
      old WebKit gives a percentage-sized inline SVG no height, and its grid
      support is not worth betting the whole panel on. */
 }
@@ -100,6 +100,10 @@ body.show-digits .digits { display: block; }
 }
 
 #bar .grow { flex: 1; }
+/* On a narrow screen the aircraft name gives way before anything else does. */
+#bar span, #bar button { white-space: nowrap; flex-shrink: 0; }
+#bar #acf { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#bar #clock { color: var(--ink); font-family: ui-monospace, Menlo, monospace; }
 #bar .sep { width: 1px; height: 14px; background: #2b2f36; }
 #bar button {
   font: inherit;
@@ -136,5 +140,5 @@ body.show-digits .digits { display: block; }
 }
 #overlay[hidden] { display: none; }
 
-/* Portrait is handled in layout(): two columns of three rather than three
-   columns of two. */
+/* Portrait is handled in layout(): two columns of three (or four, with the nav
+   dials) rather than three (or four) columns of two. */

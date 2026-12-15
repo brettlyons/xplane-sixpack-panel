@@ -60,6 +60,26 @@ BASE_DATAREFS = [
     ("hdg_bug",     "sim/cockpit2/autopilot/heading_dial_deg_mag_pilot",       4),
     ("gs_ms",       "sim/flightmodel/position/groundspeed",                    4),
     ("paused",      "sim/time/paused",                                         2),
+    # --- VOR1/ILS and VOR2 indicators ---
+    # Deflection is in dots, full scale at +/-2.5: + is needle right / down.
+    ("nav1_hdef",  "sim/cockpit2/radios/indicators/nav1_hdef_dots_pilot",     20),
+    ("nav1_vdef",  "sim/cockpit2/radios/indicators/nav1_vdef_dots_pilot",     20),
+    ("nav1_obs",   "sim/cockpit2/radios/actuators/nav1_obs_deg_mag_pilot",    20),
+    ("nav1_ft",    "sim/cockpit2/radios/indicators/nav1_flag_from_to_pilot",  10),
+    ("nav1_sig",   "sim/cockpit2/radios/indicators/nav1_display_horizontal",  10),
+    ("nav1_gs_flag", "sim/cockpit2/radios/indicators/nav1_flag_glideslope_mech", 10),
+    ("nav2_sig",   "sim/cockpit2/radios/indicators/nav2_display_horizontal",  10),
+    # Some aircraft (the stock 172 is one) wire the second indicator and its
+    # OBS knob to the copilot side, so carry both and let the page choose.
+    ("nav2_hdef",  "sim/cockpit2/radios/indicators/nav2_hdef_dots_pilot",     20),
+    ("nav2_obs",   "sim/cockpit2/radios/actuators/nav2_obs_deg_mag_pilot",    20),
+    ("nav2_ft",    "sim/cockpit2/radios/indicators/nav2_flag_from_to_pilot",  10),
+    ("nav2_hdef_cop", "sim/cockpit2/radios/indicators/nav2_hdef_dots_copilot", 20),
+    ("nav2_obs_cop", "sim/cockpit2/radios/actuators/nav2_obs_deg_mag_copilot", 20),
+    ("nav2_ft_cop", "sim/cockpit2/radios/indicators/nav2_flag_from_to_copilot", 10),
+    # --- clock ---
+    ("zulu",       "sim/time/zulu_time_sec",                                  10),
+    ("timer",      "sim/time/timer_elapsed_time_sec",                         10),
     # --- the aircraft's own limits, used to lay out the airspeed dial ---
     ("vso",   "sim/aircraft/view/acf_Vso",       1),   # stall, flaps down
     ("vs1",   "sim/aircraft/view/acf_Vs",        1),   # stall, clean
@@ -96,6 +116,12 @@ GYRO_SOURCES = [
 
 RESUBSCRIBE_AFTER = 3.0     # seconds of silence before we re-send subscriptions
 STALE_AFTER = 1.5           # seconds of silence before we call the link dead
+
+
+def nav_side(hdef, obs, from_to, signal):
+    """One indicator's horizontal half. from_to: 0 flagged, 1 TO, 2 FROM."""
+    return {"hdef": hdef, "obs": obs % 360.0,
+            "ft": int(round(from_to)), "sig": bool(signal)}
 
 
 def wrap180(deg: float) -> float:
@@ -302,6 +328,17 @@ class XPlaneFeed:
             "hdg_bug_deg": raw["hdg_bug"] % 360.0,
             "gs_kt": raw["gs_ms"] * 1.94384,
             "paused": bool(raw["paused"]),
+            "nav1": dict(nav_side(raw["nav1_hdef"], raw["nav1_obs"],
+                                  raw["nav1_ft"], raw["nav1_sig"]),
+                         vdef=raw["nav1_vdef"], gs_flag=bool(raw["nav1_gs_flag"])),
+            "nav2": {
+                "pilot": nav_side(raw["nav2_hdef"], raw["nav2_obs"],
+                                  raw["nav2_ft"], raw["nav2_sig"]),
+                "copilot": nav_side(raw["nav2_hdef_cop"], raw["nav2_obs_cop"],
+                                    raw["nav2_ft_cop"], raw["nav2_sig"]),
+            },
+            "zulu_sec": raw["zulu"],
+            "timer_sec": raw["timer"],
             "acf": self.acf,
             "glass": self.glass,
             "glass_why": self.glass_why,
@@ -328,6 +365,14 @@ class DemoFeed:
         turn = 3.0 * math.sin(t / 25.0)             # deg/sec, standard-rate-ish
         hdg = (95.0 + 3.0 * 25.0 * (1 - math.cos(t / 25.0))) % 360.0
         vsi = 700.0 * math.sin(t / 17.0)
+        # VOR1 flies an ILS that loses its glideslope, then the whole signal;
+        # VOR2 passes a station: TO, flagged overhead, FROM.
+        phase = t % 60.0
+        ils = phase < 50.0
+        gs = phase < 40.0
+        leg = t % 40.0
+        ft2 = 1 if leg < 18.0 else 0 if leg < 22.0 else 2
+        vor2 = nav_side(1.8 * math.sin(t / 9.0), 245.0, ft2, True)
         return {
             "t": round(time.time(), 3),
             "connected": True,
@@ -346,6 +391,13 @@ class DemoFeed:
             "hdg_bug_deg": 120.0,
             "gs_kt": 112.0,
             "paused": False,
+            "nav1": dict(nav_side(2.2 * math.sin(t / 8.0) if ils else 0.0,
+                                  95.0, 1 if ils else 0, ils),
+                         vdef=1.6 * math.sin(t / 6.0) if gs else 0.0,
+                         gs_flag=not gs),
+            "nav2": {"pilot": vor2, "copilot": vor2},
+            "zulu_sec": time.time() % 86400.0,
+            "timer_sec": t,
             "acf": {"sig": "demo", "icao": "C172", "name": "Cessna 172 (demo)",
                     "vso": 41.0, "vs1": 48.0, "vfe": 85.0, "vno": 129.0,
                     "vne": 163.0, "vle": 0.0, "vyse": 0.0},
